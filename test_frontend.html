@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Razorpay Test Client</title>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 40px;
+            background-color: #f9f9f9;
+            color: #333;
+        }
+
+        .container {
+            max-width: 700px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .card {
+            border: 1px solid #e1e4e8;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            background: #fff;
+        }
+
+        .card h3 {
+            margin-top: 0;
+            color: #34495e;
+            border-bottom: 2px solid #f1f1f1;
+            padding-bottom: 10px;
+        }
+
+        button {
+            background: #528FF0;
+            color: white;
+            padding: 12px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background 0.3s;
+        }
+
+        button:hover {
+            background: #4070c0;
+        }
+
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        input {
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 200px;
+            font-size: 16px;
+        }
+
+        .success {
+            color: #27ae60;
+            background: #e8f8f5;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+
+        .error {
+            color: #c0392b;
+            background: #fdedec;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+
+        pre {
+            background: #f4f6f8;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 14px;
+        }
+
+        .row {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+
+        label {
+            font-weight: bold;
+            width: 100px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>💳 Razorpay Payment Tester</h1>
+
+        <!-- Order Creation -->
+        <div class="card">
+            <h3>1. Create Order</h3>
+            <div class="row">
+                <label>Amount (₹):</label>
+                <input type="number" id="amount" value="500">
+            </div>
+            <button onclick="createOrder()" id="btnCreate">Create Order</button>
+            <div id="orderResult"></div>
+        </div>
+
+        <!-- Payment Status -->
+        <div class="card">
+            <h3>2. Payment Status</h3>
+            <p>Complete the payment in the popup to see results here.</p>
+            <div id="paymentStatus"></div>
+        </div>
+
+        <!-- Refund Section -->
+        <div class="card">
+            <h3>3. Refund Payment</h3>
+            <div class="row">
+                <label>Payment ID:</label>
+                <input type="text" id="refundPaymentId" placeholder="pay_...">
+            </div>
+            <button onclick="initiateRefund()" id="btnRefund">Initiate Refund</button>
+            <div id="refundResult"></div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = "http://127.0.0.1:8000";
+
+        async function createOrder() {
+            const btn = document.getElementById('btnCreate');
+            const resultDiv = document.getElementById('orderResult');
+            const amount = document.getElementById('amount').value;
+
+            try {
+                btn.disabled = true;
+                resultDiv.innerHTML = 'Creating order...';
+
+                const response = await fetch(`${API_BASE}/payments/create-order`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        amount: parseFloat(amount),
+                        currency: "INR",
+                        customer_name: "Test User",
+                        customer_email: "test@example.com",
+                        description: "Test Transaction from Frontend"
+                    })
+                });
+
+                if (!response.ok) throw new Error(await response.text());
+
+                const data = await response.json();
+                resultDiv.innerHTML = `
+                    <div class="success">
+                        <strong>Order Created!</strong><br>
+                        Order ID: ${data.order_id}
+                    </div>
+                `;
+
+                // Open Razorpay
+                openCheckout(data);
+
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function openCheckout(orderData) {
+            const options = {
+                "key": orderData.key_id,
+                "amount": orderData.amount * 100, // Amount is in currency subunits. Default currency is INR.
+                "currency": orderData.currency,
+                "name": "Test Merchant",
+                "description": "Test Transaction",
+                "order_id": orderData.order_id,
+                "handler": function (response) {
+                    verifyPayment(response);
+                },
+                "prefill": {
+                    "name": orderData.customer_name,
+                    "email": orderData.customer_email,
+                    "contact": "9999999999"
+                },
+                "theme": {
+                    "color": "#528FF0"
+                }
+            };
+            const rzp1 = new Razorpay(options);
+            rzp1.on('payment.failed', function (response) {
+                document.getElementById('paymentStatus').innerHTML = `
+                    <div class="error">
+                        <strong>Payment Failed</strong><br>
+                        ${response.error.description}
+                    </div>
+                `;
+            });
+            rzp1.open();
+        }
+
+        async function verifyPayment(response) {
+            const statusDiv = document.getElementById('paymentStatus');
+            statusDiv.innerHTML = 'Verifying payment...';
+
+            try {
+                const verifyResp = await fetch(`${API_BASE}/payments/verify-payment?order_id=${response.razorpay_order_id}&payment_id=${response.razorpay_payment_id}&signature=${response.razorpay_signature}`, {
+                    method: 'POST'
+                });
+
+                const data = await verifyResp.json();
+
+                if (data.status === 'success') {
+                    statusDiv.innerHTML = `
+                        <div class="success">
+                            <strong>Payment Verified Successfully!</strong><br>
+                            Payment ID: <b>${data.payment_id}</b>
+                        </div>
+                    `;
+                    // Auto-fill refund input
+                    document.getElementById('refundPaymentId').value = data.payment_id;
+                } else {
+                    throw new Error('Verification status not success');
+                }
+            } catch (error) {
+                statusDiv.innerHTML = `<div class="error">Verification Failed: ${error.message}</div>`;
+            }
+        }
+
+        async function initiateRefund() {
+            const btn = document.getElementById('btnRefund');
+            const resultDiv = document.getElementById('refundResult');
+            const paymentId = document.getElementById('refundPaymentId').value;
+
+            if (!paymentId) {
+                resultDiv.innerHTML = '<div class="error">Please enter a Payment ID</div>';
+                return;
+            }
+
+            try {
+                btn.disabled = true;
+                resultDiv.innerHTML = 'Processing refund...';
+
+                const response = await fetch(`${API_BASE}/payments/refund`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        payment_id: paymentId,
+                        notes: { reason: "Customer requested refund" }
+                    })
+                });
+
+                if (!response.ok) throw new Error(await response.text());
+
+                const data = await response.json();
+                resultDiv.innerHTML = `
+                    <div class="success">
+                        <strong>Refund Successful!</strong><br>
+                        Refund ID: ${data.refund_id}<br>
+                        Amount: ${data.amount}
+                    </div>
+                `;
+
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Refund Failed: ${error.message}</div>`;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+python-dotenv
+razorpay
+sqlalchemy
+alembic
+python-multipart
+pydantic
+pydantic-settings
+email-validator
